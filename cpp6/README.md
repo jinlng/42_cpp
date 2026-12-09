@@ -71,19 +71,21 @@ When implementing `ScalarConverter`, handling edge cases properly is crucial to 
         * We use `std::isprint()` from `<cctype>` to check if the character is renderable.
         * If it is a valid ASCII value but non-printable (e.g., ASCII `10` for newline `\n`), our program safely outputs `Non displayable` instead of disrupting terminal formatting.
 
-💡 A **utility class** is a class in object-oriented programming that acts as a container for common, reusable functions and constants rather than representing a real-world object or entity. 
 
-💡 A utility class is always a non-instantiable class, not the reverse.
+💡 A **utility class** is a class in object-oriented programming that acts as a container for common, reusable functions and constants rather than representing a real-world object or entity. A utility class is always a non-instantiable class, not the reverse.
 - **Non-Instantiable Class** (The *Broad* Category): This is any class that prevents you from creating an object instance using the `new` keyword. Programmers usually enforce this by giving the class a private constructor or declaring it `abstract`.
 - **Utility Class** (The *Specific* Type): This is a stateless helper class that contains only `static` methods and constants. Because it holds no instance data, creating an object of it makes no sense, so it is deliberately made non-instantiable.
 
-💡 Use `static_cast` because it provides compile-time type checking, making our intent explicit and safer. Unlike C-style casts (e.g. `(int)d`), which blindly force a conversion anywhere, `static_cast` prevents accidental and dangerous low-level re-interpretations, aligning with modern C++ best practices.”
 
 #### 🛠️ Technical Justification
 
 1. **Why use `std::strtod` instead of `std::atoi` or `atof`?**
 
 Functions like `atoi` or `atof` provide no error reporting, fail silently on invalid inputs, and don't tell you where the parsing stopped. `std::strtod` gives us an `end` pointer (`char** end`), which is crucial here. It allows us to safely check for trailing invalid characters (like `"42abc"`) and correctly handle the `'f'` suffix at the end of float literals (e.g., `"42.0f"`).
+
+2. **Why use `static_cast`?**
+
+Use `static_cast` because it provides compile-time type checking, making our intent explicit and safer. Unlike C-style casts (e.g. `(int)d`), which blindly force a conversion anywhere, `static_cast` prevents accidental and dangerous low-level re-interpretations, aligning with modern C++ best practices.”
 
 ### Exercise 01: Serialization
 Create a non-instantiable class called `Serializer` that converts a pointer to a data structure into an unsigned integer (`uintptr_t`) and back without losing data.
@@ -95,14 +97,14 @@ Create a non-instantiable class called `Serializer` that converts a pointer to a
 
 `reinterpret_cast` performs a low-level bit reinterpretation, allowing us to treat a memory address as a raw integer and vice versa.
 
-* Unlike `static_cast` (which is restricted to types with a logical relationship, such as numeric conversions or related class hierarchies), `reinterpret_cast` has no such constraints.
+* Unlike `static_cast` (which requires a logical relationship or inheritance hierarchy), `reinterpret_cast` imposes no semantic conversion rules—and like `const_cast`，it compiles to zero CPU instructions on its own.
 
-* It tells the compiler: "Ignore type safety rules and treat the raw bits of this memory directly as another type!" This is the power of low-level bit reinterpretation.
+* It tells the compiler to treat the raw bits of a value directly as another type.
 
 
-2. **Why `uintptr_t`?**
+2. **Why `uintptr_t` (an unsigned integer type capable of holding a pointer) ?**
 
-We use `uintptr_t` instead of standard integer types because it is **guaranteed by the C++ standard to be large enough to hold a pointer** across different architectures (both 32-bit and 64-bit), preventing bit truncation during the round-trip.
+We use `uintptr_t` instead of standard integer types because it is **guaranteed by the C++ standard to be large enough to hold a pointer** across different architectures (both 32-bit and 64-bit), preventing bit truncation during a round-trip.
 
 * Architecture Discrepancy (32-bit vs. 64-bit):
 
@@ -110,12 +112,17 @@ We use `uintptr_t` instead of standard integer types because it is **guaranteed 
 
     * On modern 64-bit systems, pointers are 8 bytes.
 
-* **The Risk of Standard Integers:** If you use a normal `int` (typically 4 bytes) on a 64-bit machine, converting an 8-byte pointer will cause bit truncation, discarding the upper 32 bits of the memory address. This loss of information leads directly to a segmentation fault or deserialization crash. `uintptr_t` dynamically scales to match the system's pointer size.
+* **The Risk of Standard Integers:** Using a 4-byte `int` on a 64-bit machine to store an 8-byte pointer causes bit truncation, discarding the upper 32 bits of the address and causing crashes or invalid memory access when deserialized. `uintptr_t` matches the pointer width of the target architecture.
 
-💡 `static_cast` can only be used for type conversions with logical relationships (such as integer-to-floating-points, or class pointer conversions with inheritance relationships).
+3. **Safety Limits & Risks**
 
-💡 `reinterpret_cast` is inherently unsafe. While using `uintptr_t` guarantees that we won't suffer from bit truncation across 32-bit and 64-bit architectures, `reinterpret_cast` itself performs zero type or alignment safety checks. If you cast a pointer to an unrelated type with stricter memory alignment requirements, or dereference a misaligned pointer, it still results in **undefined behavior**.
+* Within the same process and while the original object remains alive, a round-trip conversion generally preserves the pointer address cleanly.
 
+* `reinterpret_cast` is inherently unsafe: it performs no type or alignment safety checks. Casting to a type with stricter alignment requirements or dereferencing a misaligned pointer leads to **underfined behavior**.
+
+* Raw addresses cannot be safely passed across processes (since virtual address spaces differ) or used after the original object is destroyed (dangling pointer). Real-world network or disk serialization encodes data fields instead of raw memory addresses.
+
+💡 **Key Takeaway:** `reinterpret_cast` + `uintptr_t` preserves raw addresses bits across a round-trip within a valid object lifetime, but safety and lifetime management remain entirely your responsibility.
 
 ### Exercise 02: Identify real type
 Create a base class `Base` and three derived classes `A`, `B`, and `C`. Write a function that randomly instantiates one of them, and two identification functions (`identify(Base* p)` & `identify(Base& p)`) without using `typeid`.
